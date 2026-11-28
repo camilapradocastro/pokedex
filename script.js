@@ -79,6 +79,98 @@ function mostrarFavoritos() {
 mostrarFavoritos();
 
 
+// ======================================
+// SISTEMA DE LINHA EVOLUTIVA
+// ======================================
+
+async function buscarLinhaEvolutiva(pokemon) {
+
+    try {
+
+        // Buscar a espécie do Pokémon
+        const respostaEspecie = await fetch(pokemon.species.url);
+        const especie = await respostaEspecie.json();
+
+        // Buscar a cadeia evolutiva
+        const respostaEvolucao = await fetch(especie.evolution_chain.url);
+        const dadosEvolucao = await respostaEvolucao.json();
+
+        return dadosEvolucao.chain;
+
+    } catch (erro) {
+
+        console.log("Erro ao buscar evolução:", erro);
+        return null;
+
+    }
+
+}
+
+// Organizar todas as evoluções em uma lista
+function organizarEvolucoes(cadeia) {
+
+    const evolucoes = [];
+
+    function percorrerEvolucoes(pokemon) {
+
+        evolucoes.push(pokemon.species.name);
+
+        pokemon.evolves_to.forEach(evolucao => {
+            percorrerEvolucoes(evolucao);
+        });
+
+    }
+
+    percorrerEvolucoes(cadeia);
+
+    return evolucoes;
+}
+
+
+// Criar a apresentação visual da linha evolutiva
+async function mostrarLinhaEvolutiva(pokemon) {
+
+    const cadeia = await buscarLinhaEvolutiva(pokemon);
+
+    if (!cadeia) {
+        return "<p>Não foi possível carregar a linha evolutiva.</p>";
+    }
+
+    const nomesEvolucoes = organizarEvolucoes(cadeia);
+
+    const cardsEvolucao = await Promise.all(
+        nomesEvolucoes.map(async nome => {
+
+            const resposta = await fetch(
+                `https://pokeapi.co/api/v2/pokemon/${nome}`
+            );
+
+            const dados = await resposta.json();
+
+            const imagem =
+                dados.sprites.other["official-artwork"].front_default ||
+                dados.sprites.front_default;
+
+            return `
+                <div class="card-evolucao">
+                    <img src="${imagem}" alt="${dados.name}">
+                    <h4>${dados.name}</h4>
+                    <p>#${String(dados.id).padStart(3, "0")}</p>
+                </div>
+            `;
+
+        })
+    );
+
+    return `
+        <div class="linha-evolutiva">
+            <h3>🔄 Evolução</h3>
+            <div class="evolucoes-container">
+                ${cardsEvolucao.join("")}
+            </div>
+        </div>
+    `;
+}
 
  // ======================================
  // 3. PESQUISAR UM POKÉMON
@@ -105,7 +197,58 @@ botao.addEventListener("click", function() {
 
         })
 
-        .then(dados => {
+        .then(async dados => {
+// Buscar a linha evolutiva
+const linhaEvolutiva = await mostrarLinhaEvolutiva(dados);
+// Buscar as relações de dano dos tipos do Pokémon
+const consultasTipos = dados.types.map(tipo => {
+
+    return fetch(tipo.type.url)
+        .then(resposta => resposta.json());
+
+});
+
+const dadosTipos = await Promise.all(consultasTipos);
+
+// Organizar as relações de dano
+const multiplicadores = {};
+
+dadosTipos.forEach(tipo => {
+
+    const relacoes = tipo.damage_relations;
+
+    relacoes.double_damage_from.forEach(item => {
+        multiplicadores[item.name] =
+            (multiplicadores[item.name] || 1) * 2;
+    });
+
+    relacoes.half_damage_from.forEach(item => {
+        multiplicadores[item.name] =
+            (multiplicadores[item.name] || 1) * 0.5;
+    });
+
+    relacoes.no_damage_from.forEach(item => {
+        multiplicadores[item.name] = 0;
+    });
+
+});
+
+// Separar fraquezas, resistências e imunidades
+const fraquezas = [];
+const resistencias = [];
+const imunidades = [];
+
+Object.entries(multiplicadores).forEach(([tipo, valor]) => {
+
+    if (valor === 0) {
+        imunidades.push(tipo);
+    } else if (valor > 1) {
+        fraquezas.push(tipo);
+    } else if (valor < 1) {
+        resistencias.push(tipo);
+    }
+
+});
 
             const resultado = document.getElementById("resultadoPokemon");
 
@@ -131,7 +274,13 @@ const listaAtributos = atributos.map(atributo => {
     ).base_stat;
 
     const porcentagem = (valor / 255) * 100;
+let corBarra = "baixo";
 
+if (valor > 30 && valor <= 70) {
+    corBarra = "medio";
+} else if (valor > 70) {
+    corBarra = "alto";
+}
     return `
         <div class="atributo-individual">
 
@@ -142,7 +291,7 @@ const listaAtributos = atributos.map(atributo => {
 
             <div class="atributo-individual-fundo">
                 <div
-                    class="atributo-individual-barra"
+                    class="atributo-individual-barra ${corBarra}"
                     style="width: ${porcentagem}%">
                 </div>
             </div>
@@ -183,7 +332,41 @@ const listaAtributos = atributos.map(atributo => {
                         </span>
                     `).join("")}
                 </div>
+<h3>🛡️ Fraquezas e resistências</h3>
 
+<div id="fraquezasResistencias">
+
+    <h4>🔴 Fraquezas</h4>
+    <div class="tipos">
+        ${fraquezas.length
+            ? fraquezas.map(tipo => `
+                <span class="tipo tipo-${tipo}">${tipo}</span>
+            `).join("")
+            : "<p>Nenhuma fraqueza</p>"
+        }
+    </div>
+
+    <h4>🟢 Resistências</h4>
+    <div class="tipos">
+        ${resistencias.length
+            ? resistencias.map(tipo => `
+                <span class="tipo tipo-${tipo}">${tipo}</span>
+            `).join("")
+            : "<p>Nenhuma resistência</p>"
+        }
+    </div>
+
+    <h4>⚪ Imunidades</h4>
+    <div class="tipos">
+        ${imunidades.length
+            ? imunidades.map(tipo => `
+                <span class="tipo tipo-${tipo}">${tipo}</span>
+            `).join("")
+            : "<p>Nenhuma imunidade</p>"
+        }
+    </div>
+
+</div>
                 <h3>⚔️ Atributos de batalha</h3>
 
                 <div class="atributos-pokemon">
@@ -193,7 +376,7 @@ const listaAtributos = atributos.map(atributo => {
                 <h3>✨ Habilidades</h3>
 
                 <p>${habilidades}</p>
-
+${linhaEvolutiva}
             `;
 
         })
