@@ -166,7 +166,7 @@ async function mostrarLinhaEvolutiva(pokemon) {
         <div class="linha-evolutiva">
             <h3>🔄 Evolução</h3>
             <div class="evolucoes-container">
-                ${cardsEvolucao.join("")}
+             ${cardsEvolucao.join('<span class="seta-evolucao">➜</span>')}
             </div>
         </div>
     `;
